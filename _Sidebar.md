@@ -1,5 +1,5 @@
 **github-webhook-mcp**
 
 - [[Home]]
-- [[Installation]]
-- [[Requirements]]
+- Installation: [[EN|Installation]] / [[JA|Installation-ja]]
+- Requirements: [[EN|Requirements]] / [[JA|Requirements-ja]]
