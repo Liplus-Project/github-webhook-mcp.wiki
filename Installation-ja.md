@@ -17,7 +17,7 @@
 
 ### Claude Desktop — デスクトップ拡張 (.mcpb)
 
-[Releases](https://github.com/Liplus-Project/github-webhook-mcp/releases) から `mcp-server.mcpb` をダウンロード:
+[Releases](https://github.com/Liplus-Project/github-webhook-mcp/releases) から `github-webhook-mcp.mcpb` をダウンロード:
 
 1. Claude Desktop → **設定** → **拡張機能** → **拡張機能をインストール...**
 2. `.mcpb` ファイルを選択

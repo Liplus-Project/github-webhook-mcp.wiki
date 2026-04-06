@@ -17,7 +17,7 @@ The fastest way to try github-webhook-mcp is using the preview instance:
 
 ### Claude Desktop -- Desktop Extension (.mcpb)
 
-Download `mcp-server.mcpb` from [Releases](https://github.com/Liplus-Project/github-webhook-mcp/releases), then:
+Download `github-webhook-mcp.mcpb` from [Releases](https://github.com/Liplus-Project/github-webhook-mcp/releases), then:
 
 1. Open Claude Desktop → **Settings** → **Extensions** → **Install Extension...**
 2. Select the `.mcpb` file
