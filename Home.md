@@ -37,11 +37,11 @@ GitHub --POST--> Cloudflare Worker --> Durable Object (SQLite)
 
 ### 2. MCP クライアントの設定
 
-[[インストールガイド|Installation-ja]] に進んで、AI アシスタントを Webhook サービスに接続してください。
+[[インストールガイド|installation.ja]] に進んで、AI アシスタントを Webhook サービスに接続してください。
 
 ## インストール
 
-[[インストールガイド|Installation-ja]] で完全なセットアップガイドを参照:
+[[インストールガイド|installation.ja]] で完全なセットアップガイドを参照:
 
 - **クイックスタート** — プレビューインスタンスを使用
 - **MCP クライアント設定** — Claude Desktop、Claude Code CLI、Codex 向け
@@ -75,7 +75,7 @@ shared/       — 共有型・ユーティリティ
 ## サポート
 
 - GitHub Issues: https://github.com/Liplus-Project/github-webhook-mcp/issues
-- [[要件仕様|Requirements-ja]]
+- [[要件仕様|0-requirements.ja]]
 
 ## 関連プロジェクト
 
@@ -85,5 +85,5 @@ shared/       — 共有型・ユーティリティ
 
 ## Pages
 
-- Installation: [[EN|Installation]] / [[JA|Installation-ja]]
-- Requirements: [[EN|Requirements]] / [[JA|Requirements-ja]]
+- Installation: [[EN|installation]] / [[JA|installation.ja]]
+- Requirements: [[EN|0-requirements]] / [[JA|0-requirements.ja]]
