@@ -15,21 +15,40 @@
 
 > **前提:** Node.js 18+ が必要です（ローカル MCP ブリッジの実行に使用）。
 
-### 初回認証（OAuth Device Flow）
+### 初回認証（Web OAuth）
 
-v0.11.0 以降、MCP クライアントは **OAuth 2.1 Device Authorization Grant (RFC 8628)** で認証します。初回接続時に以下のメッセージが Claude Code の stderr ログに出力されます:
+v0.11.1 以降、MCP クライアントは **Worker-hosted web OAuth flow** で認証します。GitHub 標準のログイン + 2FA（Google Authenticator など見慣れた UX）がそのまま使えます。初回のツール呼び出し時に以下が同時に起きます:
+
+1. **ブラウザが自動で開きます**（`https://<worker>/oauth/authorize?client_id=...&state=...` → GitHub のログイン画面に 302 リダイレクト）
+2. **ツール呼び出しの応答として authorize URL が即座に返ります**（ポーリングの完了を待たず、すぐ retry できる）
+
+Claude Code / Claude Desktop のチャット上には、おおよそ次のような応答が表示されます:
 
 ```
-[github-webhook-mcp] OAuth device authorization required.
-[github-webhook-mcp] Visit: https://github.com/login/device
-[github-webhook-mcp] Enter code: WDJB-MJHT
-[github-webhook-mcp] Or open directly: https://github.com/login/device?user_code=WDJB-MJHT
-[github-webhook-mcp] Waiting for approval (expires in 600s)...
+OAuth authorization required.
+
+Open this URL in your browser: https://github-webhook.smgjp.com/oauth/authorize?client_id=abc&state=xyz
+
+This link is valid for about 10 minutes.
+A browser window should have opened automatically. Sign in on GitHub, then retry the same tool call — subsequent calls will succeed once authorization completes.
 ```
 
-ブラウザで `https://github.com/login/device` を開き、表示された 8 文字の `user_code` を入力してください。承認後、自動的にトークンが発行され、`~/.github-webhook-mcp/oauth-tokens.json` に保存されます。以降の起動では保存済みトークンが再利用され、期限切れ前に自動でリフレッシュされます。
+ブラウザで GitHub にサインインして承認すると、Worker が `/oauth/callback` を受けて「Authorization complete」ページを返します（タブは閉じて構いません）。ローカルブリッジのバックグラウンドポーリングがトークンを受け取り、`~/.github-webhook-mcp/oauth-tokens.json` に保存します。その後同じツールを呼び直すと通常どおり結果が返ります。以降の起動では保存済みトークンが再利用され、期限切れ前に自動でリフレッシュされます。
 
-> **旧バージョンからの移行:** v0.10.x 以前の localhost callback flow を使っていた場合、初回起動時に旧トークンファイルが自動削除され、migration 通知が stderr に出力されます。表示される device code を入力して一度だけ再認証してください。
+並行して、stderr ログにも同じ情報が出力されます（ログを見たい場合のフォールバック）:
+
+```
+[github-webhook-mcp] OAuth authorization required.
+[github-webhook-mcp] Opening: https://github-webhook.smgjp.com/oauth/authorize?client_id=abc&state=xyz
+[github-webhook-mcp] Approve in the browser window; the tab can be closed when done.
+[github-webhook-mcp] Waiting for approval (state expires in 600s)...
+```
+
+> **ブラウザ自動オープンが失敗した場合:** 応答と stderr ログに URL がそのまま残るので、手動でコピーしてブラウザに貼り付けてください。Windows では `start`、macOS では `open`、Linux では `xdg-open` を使用します。
+
+> **v0.11.2 Windows hotfix:** v0.11.1 の Windows 版はブラウザ自動オープン時に authorize URL を cmd.exe にクォート無しで渡していたため、URL に含まれる `&` が command separator として解釈され、`state` パラメータが欠落して `/oauth/authorize` が 400 を返していました。v0.11.2 では URL を `"..."` で囲んで shell 経由で起動するようにしたので、`&` がリテラル扱いされ state が正しくブラウザに届きます。v0.11.1 で自動オープンが機能しなかった Windows ユーザーは v0.11.2 に更新してください（手動 URL コピーは引き続きフォールバックとして動作します）。
+
+> **旧バージョンからの移行:** v0.11.0 以前（localhost callback flow / device flow どちらも）の `~/.github-webhook-mcp/oauth-tokens.json` は flow marker が一致しないため自動で無視され、初回ツール呼び出し時に新しい web OAuth flow で再認証が走ります。特別な手作業は不要です。
 
 ### Claude Desktop — デスクトップ拡張 (.mcpb)
 
@@ -158,16 +177,17 @@ id = "<ここに KV Namespace ID を貼り付け>"
 
 #### OAuth 設定（MCP リモート接続に必要）
 
-v0.11.0 以降、OAuth は **Device Authorization Grant (RFC 8628)** で動作します。ローカル MCP クライアントは localhost callback ポートに依存しません。
+v0.11.1 以降、OAuth は **Worker-hosted web flow** で動作します。ローカル MCP クライアントは localhost callback ポートに依存せず、GitHub の redirect_uri は Worker 自身に固定されます。
 
-1. **Identifying and authorizing users** セクションで **"Enable Device Flow"** チェックボックスを **ON** にする（必須）
-   - 未有効の場合、Worker の `/oauth/device_authorization` が `503 device_flow_disabled` を返し、MCP クライアントが認証できません
-2. **Callback URL** は **空欄のままで構いません**（device flow では使用されない。旧フローとの後方互換のため任意のダミー URL を入れてもよい）
-3. Client ID を生成・メモしてください（ステップ 5 で使用）
-4. **Client secret は不要です**（device flow の public client として動作するため）
-   - 既存 App で secret を発行済みの場合はそのままでも問題ありません（未使用のまま）
+1. **Callback URL** に `https://<your-worker>/oauth/callback` を登録してください（必須）
+   - 例: `https://github-webhook-mcp.example.workers.dev/oauth/callback`
+   - カスタムドメインを使う場合はそのドメインの `/oauth/callback` を登録
+   - 複数 URL に対応している GitHub App 設定（Multiple callback URLs 等）を利用する場合は、利用者が実際にアクセスする Worker URL をすべて列挙
+2. **"Enable Device Flow"** は **OFF のままで構いません**（v0.11.1 では使用しません）
+3. Client ID と Client Secret を生成・メモしてください（ステップ 5 で使用）
+4. **Client secret は必須です**（Worker が confidential client として GitHub に code→token 交換を行うため）
 
-> **重要:** v0.11.0 より前の localhost callback flow から移行するユーザーは、初回接続時に自動的に device flow で再認証が要求されます（`~/.github-webhook-mcp/oauth-tokens.json` の旧ファイルは自動で破棄され、stderr に移行通知が出力されます）。Claude Code のログで `https://github.com/login/device` の案内と `user_code` を確認して入力してください。
+> **重要:** v0.10.x 以前（localhost callback flow）や v0.11.0（device flow）から移行するユーザーは、初回接続時に自動的に web flow で再認証が要求されます（`~/.github-webhook-mcp/oauth-tokens.json` の旧ファイルは flow marker が一致しないため無視されます）。Claude Code のチャット応答または stderr に表示される authorize URL を開いて GitHub にサインインしてください。
 
 #### パーミッション
 
@@ -205,17 +225,16 @@ v0.11.0 以降、OAuth は **Device Authorization Grant (RFC 8628)** で動作�
 # GitHub App の Webhook secret（必須）
 npx wrangler secret put GITHUB_WEBHOOK_SECRET
 
-# GitHub App の Client ID（device flow で必須）
+# GitHub App の Client ID（web OAuth で必須）
 npx wrangler secret put GITHUB_CLIENT_ID
 
-# GitHub App の Client Secret（device flow では未使用だが、upstream API が
-# 将来 confidential client に変わった場合に備えて設定を残してあります）
+# GitHub App の Client Secret（web OAuth で必須 — Worker が confidential client として code→token 交換を行う）
 npx wrangler secret put GITHUB_CLIENT_SECRET
 ```
 
 各コマンドでプロンプトが表示されるので、対応する値を入力してください。
 
-> **注意:** device flow の public client として動作するため `GITHUB_CLIENT_SECRET` は実際の認証には使用されません。未登録でも認証は成立しますが、互換性のためダミー値（例: `unused`）を入れておくことを推奨します。
+> **注意:** `GITHUB_CLIENT_SECRET` は Worker の `/oauth/callback` が GitHub に authorization code を提示する際に使用されます。空欄・未登録だと callback 交換が失敗するので必ず設定してください。
 
 ### 6. カスタムドメイン（オプション）
 
@@ -223,8 +242,9 @@ npx wrangler secret put GITHUB_CLIENT_SECRET
 
 1. Cloudflare ダッシュボード → **Workers & Pages** → Worker → **Settings** → **Domains & Routes**
 2. カスタムドメインを追加（例: `github-webhook.example.com`）
-3. GitHub App の Webhook URL をカスタムドメインに更新（device flow は Callback URL 不要）
-4. MCP クライアント設定の `WEBHOOK_WORKER_URL` を更新
+3. GitHub App の Webhook URL をカスタムドメインに更新
+4. GitHub App の Callback URL をカスタムドメインの `/oauth/callback` に更新（例: `https://github-webhook.example.com/oauth/callback`）
+5. MCP クライアント設定の `WEBHOOK_WORKER_URL` を更新
 
 ### 7. WAF ルール（推奨）
 
@@ -269,9 +289,9 @@ claude --dangerously-load-development-channels server:github-webhook-mcp
 |------|-----------|
 | Webhook が 403 を返す | `GITHUB_WEBHOOK_SECRET` が GitHub App の設定と一致していない。両方の値を確認 |
 | Webhook が 429 を返す | テナントクォータ（デフォルト 10,000 イベント）を超過。古いイベントを `mark_processed` で処理 |
-| `/oauth/device_authorization` が 503 を返す | GitHub App で **"Enable Device Flow"** が有効になっていない。ステップ 4 の OAuth 設定で再確認 |
-| `/oauth/authorize` / `/oauth/callback` が 410 Gone を返す | v0.10.x 以前のクライアントが使っていた旧エンドポイント。MCP クライアントを最新版に更新してください（新クライアントは自動的に device flow にフォールバック） |
-| Claude Code のログに device code が表示されない | stderr の出力を確認。`[github-webhook-mcp] OAuth device authorization required.` のセクションに `user_code` と `https://github.com/login/device` が出力されているはず |
-| `~/.github-webhook-mcp/oauth-tokens.json` が消えた | v0.11.0 移行時に旧フローのトークンが自動削除された正常動作。device flow で再認証してください |
+| `/oauth/callback` で「Authorization failed」が出る | GitHub App の Callback URL に `https://<your-worker>/oauth/callback` が登録されていない、または `GITHUB_CLIENT_SECRET` が未設定 / 不一致。ステップ 4 と 5 を確認 |
+| ブラウザで GitHub のログイン画面が表示されない | Worker の `/oauth/authorize` にアクセスできているか確認（`https://<your-worker>/oauth/authorize?client_id=...&state=...` を直接開くと 302 redirect で `github.com/login/oauth/authorize` に飛ぶはず） |
+| Claude Code のログに authorize URL が表示されない | stderr の出力を確認。`[github-webhook-mcp] OAuth authorization required.` のセクションに `Opening: https://<worker>/oauth/authorize?...` が出力されているはず |
+| `~/.github-webhook-mcp/oauth-tokens.json` が無視される | v0.11.1 に更新した際、flow marker が `web` でない旧ファイル（localhost flow / device flow）は自動で無視されます。ブラウザで authorize URL を開いて再認証してください |
 | KV エラーが出る | `wrangler.toml` の KV ID が `wrangler kv namespace create` の出力と一致しているか確認 |
 | MCP ツールが応答しない | Worker がデプロイされているか `wrangler tail` でログを確認 |
