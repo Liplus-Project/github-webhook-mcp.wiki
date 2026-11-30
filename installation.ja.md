@@ -4,18 +4,15 @@
 
 ## クイックスタート
 
-プレビューインスタンスを使えばすぐに試せます:
-
-1. [GitHub Webhook MCP](https://github.com/apps/liplus-webhook-mcp) アプリを GitHub アカウントまたは Organization にインストール
-2. MCP クライアントを設定（下記 [MCP クライアント設定](#mcp-クライアント設定) 参照）:
-   - Worker URL: `https://github-webhook.smgjp.com`
+1. [セルフホスティングガイド](#セルフホスティングガイド) に従って、自分の GitHub App と Worker を作成
+2. MCP クライアントに自分の Worker URL を設定（下記 [MCP クライアント設定](#mcp-クライアント設定) 参照）
 3. Webhook 通知の受信を開始
 
-> **注意:** `github-webhook.smgjp.com` のプレビューインスタンスは評価目的で提供されています。SLA はなく、予告なく変更・停止される場合があります。本番利用の場合は [セルフホスティングガイド](#セルフホスティングガイド) をご覧ください。
+> **注意:** `WEBHOOK_WORKER_URL` に自分の Worker の URL を設定する必要があります。ブリッジの組み込みの既定値 `https://github-webhook.smgjp.com` は運営者のインスタンスで、外部の利用者には開いていません。運営者の GitHub App も非公開で、外部の利用者はインストールできません。
 
 ## MCP クライアント設定
 
-> **前提:** Node.js 18+ が必要です（ローカル MCP ブリッジの実行に使用）。
+> **前提:** Node.js 20+ が必要です（ローカル MCP ブリッジの実行に使用）。
 
 ### 初回認証（Web OAuth）
 
@@ -31,7 +28,7 @@ Claude Code / Claude Desktop のチャット上には、おおよそ次のよう
 ```
 OAuth authorization required.
 
-Open this URL in your browser: https://github-webhook.smgjp.com/oauth/authorize?client_id=abc&state=xyz
+Open this URL in your browser: https://<your-worker>/oauth/authorize?client_id=abc&state=xyz
 
 This link is valid for about 10 minutes.
 A browser window should have opened automatically. Sign in on GitHub, then retry the same tool call — subsequent calls will succeed once authorization completes.
@@ -43,7 +40,7 @@ A browser window should have opened automatically. Sign in on GitHub, then retry
 
 ```
 [github-webhook-mcp] OAuth authorization required.
-[github-webhook-mcp] Opening: https://github-webhook.smgjp.com/oauth/authorize?client_id=abc&state=xyz
+[github-webhook-mcp] Opening: https://<your-worker>/oauth/authorize?client_id=abc&state=xyz
 [github-webhook-mcp] Approve in the browser window; the tab can be closed when done.
 [github-webhook-mcp] Waiting for approval (state expires in 600s)...
 ```
@@ -159,7 +156,7 @@ cd worker
 npx wrangler kv namespace create OAUTH_KV
 ```
 
-いずれの方法でも、出力される KV Namespace ID を `wrangler.toml` の `PLACEHOLDER_KV_ID` に設定します:
+いずれの方法でも、`worker/wrangler.toml` の `OAUTH_KV` バインディングに入っている既存の `id`（運営者の Namespace）を、自分の KV Namespace ID に置き換えます:
 
 ```toml
 [[kv_namespaces]]
@@ -222,6 +219,8 @@ v0.11.1 以降、OAuth は **Worker-hosted web flow** で動作します。ロ�
 #### インストール
 
 作成後、アプリをアカウントまたは Organization にインストールし、監視するリポジトリを選択してください。
+
+> **注意:** インストール後にアプリにパーミッションを追加した場合、GitHub 通知またはアプリのインストール設定で承認する必要があります。パーミッションが承認されるまで Webhook は配信されません。
 
 > **重要:** 同じエンドポイントに別途リポジトリ Webhook を作成しないでください。GitHub App がすべての Webhook 配信を処理します。リポジトリ Webhook を追加すると重複や不正なリクエストが発生します。
 
@@ -302,7 +301,7 @@ claude --dangerously-load-development-channels server:github-webhook-mcp
 | 症状 | 原因と対処 |
 |------|-----------|
 | Webhook が 403 を返す | `GITHUB_WEBHOOK_SECRET` が GitHub App の設定と一致していない。両方の値を確認 |
-| Webhook が 429 を返す | テナントクォータ（デフォルト 10,000 イベント）を超過。古いイベントを `mark_processed` で処理 |
+| Webhook が 429 を返す | 本文が `tenant quota exceeded` なら、1 時間の枠で受信したイベント数がテナントの上限（デフォルト 10,000 件）を超過。枠が変わるまで待つ（`mark_processed` で処理しても件数は減らない）。それ以外は IP 単位のレート制限で、`Retry-After` の時間を待って再試行 |
 | `/oauth/callback` で「Authorization failed」が出る | GitHub App の Callback URL に `https://<your-worker>/oauth/callback` が登録されていない、または `GITHUB_CLIENT_SECRET` が未設定 / 不一致。ステップ 4 と 5 を確認 |
 | ブラウザで GitHub のログイン画面が表示されない | Worker の `/oauth/authorize` にアクセスできているか確認（`https://<your-worker>/oauth/authorize?client_id=...&state=...` を直接開くと 302 redirect で `github.com/login/oauth/authorize` に飛ぶはず） |
 | Claude Code のログに authorize URL が表示されない | stderr の出力を確認。`[github-webhook-mcp] OAuth authorization required.` のセクションに `Opening: https://<worker>/oauth/authorize?...` が出力されているはず |
