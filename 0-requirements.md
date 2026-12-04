@@ -171,14 +171,7 @@ Observer mode は既存の有効な保存 access token のみ使用する。toke
 
 ### F5. チャンネル通知（ローカルブリッジ）
 
-| ID | 要件 |
-|----|------|
-| F5.1 | ローカルブリッジが Claude Code の `claude/channel` experimental capability を宣言する |
-| F5.2 | Worker の WebSocket エンドポイントに接続し、新規イベント検出時に `notifications/claude/channel` を送信する |
-| F5.3 | 通知内容はイベントサマリー（type, repo, action, title, sender）を含む |
-| F5.4 | `meta` フィールドに `chat_id`, `message_id`, `user`, `ts` を付与する |
-| F5.5 | `WEBHOOK_CHANNEL=0` 環境変数でチャンネル通知を無効化できる（デフォルト: 有効） |
-| F5.6 | チャンネル通知は one-way（読み取り専用）で、reply tool は提供しない |
+Moved to the requirements page [requirements/channel-notification.md](https://github.com/Liplus-Project/github-webhook-mcp/blob/main/docs/requirements/channel-notification.md).
 
 ### F6. 推奨ポーリングフロー
 
@@ -306,7 +299,7 @@ MCP 2026-07-28 の deprecated レジストリ 6 件のうち本 repo に該当�
 | パッケージ | 用途 |
 |-----------|------|
 | agents | Cloudflare Agents SDK (`createMcpHandler` — Worker 向けステートレス MCP ハンドラ) |
-| @modelcontextprotocol/server | MCP SDK v2 サーバー（プロトコル版 2026-07-28。`agents` が非 optional peer として exact 2.0.0 を要求するため exact 固定） |
+| @modelcontextprotocol/server | MCP SDK v2 サーバー（プロトコル版 2026-07-28。`agents` 0.34.x が peer として exact 2.4.0 を要求するため exact 固定） |
 | zod | スキーマバリデーション |
 
 OAuth 実装は自前（`worker/src/oauth.ts` + `worker/src/oauth-store.ts`）。`@cloudflare/workers-oauth-provider` は v0.11.0 で撤去済み。v0.11.1 で Worker-hosted web OAuth に切り替え（device authorization grant は撤去）。
