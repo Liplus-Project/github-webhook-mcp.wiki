@@ -12,7 +12,7 @@
 
 ## MCP クライアント設定
 
-> **前提:** Node.js 20+ が必要です（ローカル MCP ブリッジの実行に使用）。
+> **前提:** Node.js 20.19+ または 22.12+ が必要です（ローカル MCP ブリッジの実行に使用）。
 
 ### 初回認証（Web OAuth）
 
@@ -113,7 +113,35 @@ WEBHOOK_CHANNEL = "0"
 
 [github-webhook-mcp](https://github.com/Liplus-Project/github-webhook-mcp) リポジトリを自分の GitHub アカウントに Fork してください。
 
-### 2. Cloudflare Workers & Pages でプロジェクト作成
+### 2. KV Namespace の作成
+
+OAuth トークンの保存に使用する KV Namespace を作成します。
+Cloudflare ダッシュボードから作成する方法と、wrangler CLI で作成する方法があります。
+
+**ダッシュボードの場合:**
+
+1. **Workers & Pages** → **KV** → **Create a namespace**
+2. Namespace 名に `OAUTH_KV` と入力して作成
+3. 作成後に表示される Namespace ID をメモ
+
+**wrangler CLI の場合:**
+
+```bash
+cd worker
+npx wrangler kv namespace create OAUTH_KV
+```
+
+いずれの方法でも、`worker/wrangler.toml` の `OAUTH_KV` バインディングに入っている既存の `id`（運営者の Namespace）を、自分の KV Namespace ID に置き換えます:
+
+```toml
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "<ここに KV Namespace ID を貼り付け>"
+```
+
+変更をコミットし、Fork したリポジトリの `main` ブランチに push してからステップ 3 に進んでください。最初のデプロイから自分の Namespace が使われます。
+
+### 3. Cloudflare Workers & Pages でプロジェクト作成
 
 Cloudflare ダッシュボードから Worker を作成し、GitHub リポジトリと接続します:
 
@@ -142,34 +170,6 @@ Cloudflare ダッシュボードから Worker を作成し、GitHub リポジト
 - SQLite マイグレーションが自動適用
 
 MCP ツールは Durable Object ではなくリクエストごとに提供されます（プロトコル版 2026-07-28 のステートレスコア）。`WebhookMcpAgent` クラスは過去の migration 制約のためだけに残っており、トラフィックは受けません。
-
-### 3. KV Namespace の作成
-
-OAuth トークンの保存に使用する KV Namespace を作成します。
-Cloudflare ダッシュボードから作成する方法と、wrangler CLI で作成する方法があります。
-
-**ダッシュボードの場合:**
-
-1. **Workers & Pages** → **KV** → **Create a namespace**
-2. Namespace 名に `OAUTH_KV` と入力して作成
-3. 作成後に表示される Namespace ID をメモ
-
-**wrangler CLI の場合:**
-
-```bash
-cd worker
-npx wrangler kv namespace create OAUTH_KV
-```
-
-いずれの方法でも、`worker/wrangler.toml` の `OAUTH_KV` バインディングに入っている既存の `id`（運営者の Namespace）を、自分の KV Namespace ID に置き換えます:
-
-```toml
-[[kv_namespaces]]
-binding = "OAUTH_KV"
-id = "<ここに KV Namespace ID を貼り付け>"
-```
-
-変更をコミット・push すると、自動デプロイで KV バインディングが反映されます。
 
 ### 4. GitHub App の作成と設定
 
@@ -267,10 +267,10 @@ Cloudflare WAF でセキュリティルールを設定すると、Worker 到達�
 Webhook エンドポイントへのアクセスを GitHub の IP 範囲に制限:
 
 - **対象パス:** `/webhooks/github`
-- **条件:** `(http.request.uri.path eq "/webhooks/github") and not (ip.src in { 140.82.112.0/20 185.199.108.0/22 192.30.252.0/22 143.55.64.0/20 })`
+- **条件:** `(http.request.uri.path eq "/webhooks/github") and not (ip.src in { 9.234.106.48/28 9.234.98.160/28 9.234.98.176/28 192.30.252.0/22 185.199.108.0/22 140.82.112.0/20 143.55.64.0/20 2a0a:a440::/29 2606:50c0::/32 })`
 - **アクション:** Block
 
-> **注意:** GitHub の IP 範囲は変更される場合があります。最新の情報は `https://api.github.com/meta` の `hooks` フィールドで確認してください。
+> **注意:** 上の範囲は `https://api.github.com/meta` の `hooks` フィールドの値です（2026-12-22 確認）。GitHub の IP 範囲は変更される場合があり、ルールに無い範囲からの本物の配信はブロックされます。最新の範囲は `gh api meta --jq '.hooks[]'` で確認し、IPv4 と IPv6 のすべてをルールに入れてください。
 
 #### レートリミット
 

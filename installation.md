@@ -12,7 +12,7 @@ Language: English | [Japanese](installation.ja.md)
 
 ## MCP Client Setup
 
-> **Prerequisite:** Node.js 20+ is required (used to run the local MCP bridge).
+> **Prerequisite:** Node.js 20.19+ or 22.12+ is required (used to run the local MCP bridge).
 
 ### First-time authentication (web OAuth)
 
@@ -113,7 +113,35 @@ Deploy your own Cloudflare Worker instance to keep full control over webhook pro
 
 Fork the [github-webhook-mcp](https://github.com/Liplus-Project/github-webhook-mcp) repository to your GitHub account.
 
-### 2. Create a project in Cloudflare Workers & Pages
+### 2. Create the KV namespace
+
+Create the KV namespace used to store OAuth tokens.
+You can create it from the Cloudflare dashboard or with the wrangler CLI.
+
+**Dashboard:**
+
+1. **Workers & Pages** → **KV** → **Create a namespace**
+2. Enter `OAUTH_KV` as the namespace name and create it
+3. Note the namespace ID shown after creation
+
+**wrangler CLI:**
+
+```bash
+cd worker
+npx wrangler kv namespace create OAUTH_KV
+```
+
+Either way, replace the existing `id` of the `OAUTH_KV` binding in `worker/wrangler.toml` (the operator's namespace) with your own KV namespace ID:
+
+```toml
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "<paste the KV namespace ID here>"
+```
+
+Commit and push the change to your fork's `main` branch before going on to step 3, so that the first deploy already uses your own namespace.
+
+### 3. Create a project in Cloudflare Workers & Pages
 
 Create a Worker from the Cloudflare dashboard and connect it to your GitHub repository:
 
@@ -142,34 +170,6 @@ The deploy creates the following automatically:
 - SQLite migrations are applied automatically
 
 MCP tools are served per request, not from a Durable Object (the stateless core of protocol version 2026-07-28). The `WebhookMcpAgent` class remains only because of past migration constraints and receives no traffic.
-
-### 3. Create the KV namespace
-
-Create the KV namespace used to store OAuth tokens.
-You can create it from the Cloudflare dashboard or with the wrangler CLI.
-
-**Dashboard:**
-
-1. **Workers & Pages** → **KV** → **Create a namespace**
-2. Enter `OAUTH_KV` as the namespace name and create it
-3. Note the namespace ID shown after creation
-
-**wrangler CLI:**
-
-```bash
-cd worker
-npx wrangler kv namespace create OAUTH_KV
-```
-
-Either way, replace the existing `id` of the `OAUTH_KV` binding in `worker/wrangler.toml` (the operator's namespace) with your own KV namespace ID:
-
-```toml
-[[kv_namespaces]]
-binding = "OAUTH_KV"
-id = "<paste the KV namespace ID here>"
-```
-
-Commit and push the change; the automatic deploy picks up the KV binding.
 
 ### 4. Create and configure the GitHub App
 
@@ -267,10 +267,10 @@ Security rules in Cloudflare WAF block invalid requests before they reach the Wo
 Restrict access to the webhook endpoint to GitHub's IP ranges:
 
 - **Target path:** `/webhooks/github`
-- **Expression:** `(http.request.uri.path eq "/webhooks/github") and not (ip.src in { 140.82.112.0/20 185.199.108.0/22 192.30.252.0/22 143.55.64.0/20 })`
+- **Expression:** `(http.request.uri.path eq "/webhooks/github") and not (ip.src in { 9.234.106.48/28 9.234.98.160/28 9.234.98.176/28 192.30.252.0/22 185.199.108.0/22 140.82.112.0/20 143.55.64.0/20 2a0a:a440::/29 2606:50c0::/32 })`
 - **Action:** Block
 
-> **Note:** GitHub's IP ranges may change. Check the `hooks` field of `https://api.github.com/meta` for the current values.
+> **Note:** The ranges above are the `hooks` field of `https://api.github.com/meta`, checked 2026-12-22. GitHub may change them, and this rule blocks genuine deliveries from any range it does not list. List the current ranges with `gh api meta --jq '.hooks[]'` and put all of them, IPv4 and IPv6, in the rule.
 
 #### Rate limits
 

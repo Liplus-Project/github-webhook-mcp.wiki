@@ -166,7 +166,7 @@ Observer mode は既存の有効な保存 access token のみ使用する。toke
 |----|------|
 | F4.1 | `GET /events` で WebSocket および SSE ストリームを提供する（Upgrade ヘッダで切り替え） |
 | F4.2 | webhook ingest 時に接続中の全クライアントにイベントサマリーをブロードキャストする |
-| F4.3 | 30 秒間隔でハートビート（WebSocket: ping、SSE: heartbeat コメント）を送信する |
+| F4.3 | WebSocket ではクライアントの `ping` に `{"pong": <時刻>}` を返し、SSE では 30 秒間隔で `{"heartbeat": <時刻>}` を送信する |
 | F4.4 | クライアント切断時にクリーンアップする |
 
 ### F5. チャンネル通知（ローカルブリッジ）
@@ -250,7 +250,7 @@ MCP 2026-07-28 の deprecated レジストリ 6 件のうち本 repo に該当�
 | N1.4 | Webhook エンドポイントは多層防御で DDoS/課金攻撃を防止する: IP allowlist → per-IP rate limit → signature → tenant resolution → per-tenant quota |
 | N1.5 | GitHub IP allowlist（api.github.com/meta の hooks フィールド）で非 GitHub IP を最外層でブロックする（github-ip.ts） |
 | N1.6 | Per-IP rate limit はインメモリ sliding window で Worker isolate 内に実装する（rate-limit.ts） |
-| N1.7 | Per-tenant quota は TenantRegistry DO で atomic check-and-increment により管理し、単一テナントの無制限ストレージ消費を防止する |
+| N1.7 | Per-tenant quota は TenantRegistry DO で atomic check-and-increment により管理し、テナントごとの受信件数を 1 時間単位で制限する（1 時間ごとに数え直す。保存量の上限ではない） |
 | N1.8 | Cloudflare WAF カスタムルールによる外部 IP ブロックを推奨する（Worker 到達前にブロックし CPU 課金を削減） |
 | N1.9 | OAuth の認可要求は開始した client と user_code を入力したブラウザに束縛する（F7.3〜F7.5・F7.17）。ローカルブリッジは Worker 由来の URL を同一 origin に限り（F7.18）、shell を通さずにブラウザを起動する（F7.9） |
 
@@ -258,29 +258,30 @@ MCP 2026-07-28 の deprecated レジストリ 6 件のうち本 repo に該当�
 
 | ID | 項目 | ソース | デフォルト |
 |----|------|--------|-----------|
-| N2.1 | Worker URL | `WEBHOOK_WORKER_URL` 環境変数 | なし（必須） |
+| N2.1 | Worker URL | `WEBHOOK_WORKER_URL` 環境変数 | `https://github-webhook.smgjp.com`（運営者のインスタンス。自前で立てる場合は自分の Worker URL の設定が必須） |
 | N2.2 | シークレット | Cloudflare Secret `GITHUB_WEBHOOK_SECRET` | なし（検証スキップ） |
 | N2.3 | チャンネル通知の有効/無効 | `WEBHOOK_CHANNEL` | 有効（`0` で無効） |
 | N2.4 | カスタムドメイン | `github-webhook.smgjp.com` | Cloudflare Worker のカスタムドメインとして設定済み |
 | N2.5 | 認証方式 | Worker 自前認証 | Cloudflare Access は使用しない。Worker が webhook secret + Worker-hosted web OAuth で認証を処理する |
-| N2.6 | プレビューインスタンス | `preview` 環境 | 本番と同一構成の検証用インスタンス |
 | N2.7 | 処理済みイベント保持期間 | `PURGE_AFTER_DAYS` 環境変数（wrangler.toml `[vars]`） | `3`（日）。`mark_processed` 時および DO Alarm sweep 時に保持期間超過の処理済みイベントを削除。`0` で処理済みを即削除 |
 | N2.8 | 未処理イベント保持期間 | `UNPROCESSED_PURGE_AFTER_DAYS` 環境変数（wrangler.toml `[vars]`） | `90`（日）。DO Alarm sweep 時に保持期間超過の未処理イベントを削除。`0` で未処理を即削除。処理済み（3 日）より長いのは未読データ消失の安全域（非対称は意図的） |
 
-**GitHub Webhook 購読イベント:**
+**GitHub Webhook 購読イベント（運営者の GitHub App）:**
+
+購読は GitHub App の設定で決まり、このリポジトリには設定が無い。Worker は種類で受信を絞らない。「受信を確認」は、運営者の Worker から実際に届いたイベントで確かめたもの（2026-12-22）。自前で立てる場合の選び方は [installation.md](https://github.com/Liplus-Project/github-webhook-mcp/blob/main/docs/installation.md) に置く。
 
 | イベント | 状態 |
 |---------|------|
-| Discussion | 有効 |
-| Discussion comment | 有効 |
-| Issue comment | 有効 |
-| Pull request review | 有効 |
-| Pull request review comment | 有効 |
-| Pull request review thread | 有効 |
-| Workflow run | 有効 |
-| Issues | 削除済み（未購読） |
-| Pull request | 削除済み（未購読） |
-| Sub issues | 削除済み（未購読） |
+| Issues | 受信を確認 |
+| Issue comment | 受信を確認 |
+| Pull request | 受信を確認 |
+| Pull request review | 受信を確認 |
+| Workflow run | 未確認 |
+| Pull request review comment | 未確認 |
+| Pull request review thread | 未確認 |
+| Discussion | 未確認 |
+| Discussion comment | 未確認 |
+| Sub issues | 未確認 |
 
 ### N3. 制約
 
@@ -288,7 +289,7 @@ MCP 2026-07-28 の deprecated レジストリ 6 件のうち本 repo に該当�
 |----|------|
 | N3.1 | WebhookStore DO はテナント別インスタンス（`idFromName("store-{accountId}")`）で動作する。MCP 側にテナント別インスタンスは無い（2026-07-28 でセッションが消え、リクエストごとの props から store 名を解決する）。TenantRegistry DO は単一インスタンスで全テナントの installation-account マッピングを管理する |
 | N3.4 | Web OAuth callback 処理時に `GET /user/installations` で取得した accessible_account_ids（ユーザー + org）を GitHubUserProps に保存し、MCP ツールが複数 store を並列クエリして結果をマージする。これにより org インストールのイベントもメンバーからも参照できる。accessible_account_ids はリクエストごとの props から読む |
-| N3.2 | WebSocket / SSE 接続は DO のメモリ内で管理される（DO eviction 時に切断） |
+| N3.2 | SSE 接続は DO のメモリ内で管理される（DO eviction 時に切断）。WebSocket 接続は Hibernatable WebSocket API で受け、DO が休止しても維持される |
 | N3.3 | Worker とブリッジのあいだにセッションは無い（2026-07-28 ステートレスコア、#249）。ブリッジが再利用するのは MCP クライアントとその transport であり、切断のコストは再接続一回に閉じる |
 | N3.5 | Worker は 2026-07-28 のみを提供し、2025 系リクエスト（`initialize` を含む）を `legacy: "reject"` で拒否する。互換レーンは持たない（#249 決定 1）。ブリッジのクライアント面も同じ版に pin する |
 
@@ -310,8 +311,12 @@ OAuth 実装は自前（`worker/src/oauth.ts` + `worker/src/oauth-store.ts`）�
 |-----------|------|
 | @modelcontextprotocol/sdk | MCP SDK v1（Claude Desktop に対するサーバー面。`Server` クラス直接使用） |
 | @modelcontextprotocol/client | MCP SDK v2 クライアント（Worker に対するクライアント面。版 2026-07-28 に pin） |
+| ws | WebSocket クライアント（Worker の `/events` への接続） |
+| zod | `@modelcontextprotocol/sdk` が要求する peer 依存（ブリッジのコードは直接 import しない） |
 
-Node.js >= 20.0.0 が必要。
+Node.js `^20.19.0 || >=22.12.0` が必要（JSON の import 属性 `with { type: "json" }` を ExperimentalWarning なしで読める範囲）。
+
+ブリッジのバージョンは `server/index.js` が `package.json` を JSON import で静的に読む。実行時の `require("../package.json")` は使わない。esbuild などで1ファイルにまとめた場合もバンドラーが値を取り込み、まとめずに実行した場合も同じ値を返す（#310、`mcp-server/test/bundle-version.test.mjs` で確認）。
 
 ## CI/CD
 
@@ -319,35 +324,22 @@ Node.js >= 20.0.0 が必要。
 
 | トリガー | ジョブ | 内容 |
 |---------|--------|------|
-| PR to main / push to main | test | Node.js syntax check |
+| PR to main / push to main | test | 構文検査、ブリッジ・リリーススクリプト・Worker のテスト |
+| PR to main / push to main | package | 版の一致を確かめ、`.mcpb` と npm の tarball を作って artifact `github-webhook-mcp-packages-<コミットの SHA>` に残す |
+| PR to main / push to main | CI | 関門。`test` と `package` の両方が成功でなければ失敗する |
 
-### デプロイ（CD）
+### リリース
 
-| トリガー | ジョブ | 内容 |
-|---------|--------|------|
-| release published | build-mcpb | `mcpb pack` で .mcpb 生成 |
-| release published | attach-mcpb | `gh release upload` で .mcpb をリリースに添付（build-mcpb 後） |
-| release published | npm-publish | npm レジストリに公開 |
-
-リリースフロー:
-1. AI が `gh release create` でリリースを作成する（PAT 経由で release イベントが発火する）
-2. Release published イベントで CD ワークフローが発火: .mcpb 生成 → .mcpb リリース添付 → npm publish
-3. npm publish 時にリリースタグ名から自動でバージョンを同期する（package.json の手動更新不要）
-4. プレリリースタグ（`-` を含む）は `next` dist-tag で公開、正式リリースは `latest` で公開
-
-注意: GITHUB_TOKEN で作成されたリリースは release イベントを発火しない（GitHub Actions の制限）。
-そのため AI が PAT 認証済み gh CLI でリリースを作成する運用とする。
-
-manifest.json のバージョンも一致させる。
+Moved to the requirements page [requirements/release.md](https://github.com/Liplus-Project/github-webhook-mcp/blob/main/docs/requirements/release.md): the release distributes the CI packages checked on a real device, without rebuilding them; the version is committed by a pull request before the release; a workflow started by hand (`cd.yml`) matches them against the acceptance record, then drafts the release, attaches the `.mcpb`, publishes to npm and publishes the release.
 
 ### 配送鎖と完了条件
 
 ```
-merge → gh release create → CD (npm-publish) → registry の latest 更新
+merge → 受入（CI の成果物で実機確認） → リリースのワークフロー（npm 公開 → リリース公開） → registry の latest 更新
       → 利用側 MCP クライアントの再起動 → npx が新版を解決 → 利用側に到達
 ```
 
-後半 2 段は CD の外側にあり、リポジトリ側からは実行できない。npx がパッケージのバージョンを解決するの
+後半 2 段はリリースのワークフローの外側にあり、リポジトリ側からは実行できない。npx がパッケージのバージョンを解決するの
 はプロセス起動時の一度きりであり（クライアント設定で `@latest` を指定していても同じ）、すでに起動して
 いるプロセスは registry がどう変わっても起動時のバージョンを保持し続ける（v0.11.9 のリリース直後に実
 測: registry が 0.11.9 を返している間、稼働中のクライアントは 0.11.8 のままだった。0.11.9 に移ったの
@@ -371,23 +363,22 @@ npx のキャッシュ解決挙動そのものは本リポジトリの管理外�
 
 | チャネル | 用途 | ステータス | 要件 |
 |---------|------|-----------|------|
-| Anthropic Desktop Extensions Directory | Claude Desktop ローカル mcpb 配布 | 申請済み（2026-04-02） | 公開 GitHub リポジトリ、Node.js、manifest.json、推奨 MIT ライセンス |
-| Anthropic Remote MCP Server Directory | リモート MCP サーバー配布 | 未申請 | OAuth 2.0、HTTPS、ツール安全性アノテーション |
-| npm レジストリ | CLI / Codex 向け npx 配布 | 稼働中 | npm publish（CD で自動公開） |
-| MCP Community Registry (registry.modelcontextprotocol.io) | コミュニティ発見チャネル | 将来 | 未定 |
+| Anthropic Connectors Directory（ローカル） | Claude Desktop ローカル mcpb 配布 | 申請済み（2026-04-02、結果の記録なし）。今のディレクトリは MCPB 単体の申請を受け付けない | ローカルサーバーはプラグインに含めて申請する |
+| Anthropic Connectors Directory（リモート） | リモート MCP サーバー配布 | 未申請（2026-04-05 時点の記録） | HTTPS、OAuth 2.0、全ツールに `title` と `readOnlyHint` / `destructiveHint` |
+| npm レジストリ | CLI / Codex 向け npx 配布 | 稼働中 | npm publish（リリースのワークフローで公開、[requirements/release.md](https://github.com/Liplus-Project/github-webhook-mcp/blob/main/docs/requirements/release.md)） |
+| MCP Community Registry (registry.modelcontextprotocol.io) | コミュニティ発見チャネル | いったん載せない（0.8.2 を 2026-04-02 に登録し、2026-12-22 に隠した）。判断と戻し方は #325 | `mcp-server/server.json`、`mcp-server/package.json` の `mcpName`、`mcp-publisher` での登録（リリースのワークフローには含まれない） |
 
-申請フォーム:
-- Desktop Extensions: [MCPB Desktop Extensions Submission Form](https://forms.gle/mcpb-desktop-extensions)
-- Remote MCP Server: [Remote MCP Server Submission Form](https://forms.gle/remote-mcp-server)
+ディレクトリの申請窓口と要件は [Submit a connector to the directory](https://claude.com/docs/connectors/building/submission) を参照（2026-12-22 に確認）。
 
-各チャネルの申請経緯と詳細ステータスは tips issue #175 を参照。
+申請の経緯は tips issue #175、Community Registry への登録は #136、取り下げの判断と戻し方は #325 を参照。
 
 ## Infrastructure
 
 | コンポーネント | 用途 |
 |---------------|------|
-| Cloudflare Worker | webhook 受信 + MCP サーバー |
-| Cloudflare Durable Objects | イベント永続化 (SQLite) + WebSocket/SSE |
+| Cloudflare Worker | webhook 受信 + MCP サーバー + OAuth |
+| Cloudflare Durable Objects | イベント永続化 (SQLite) + WebSocket/SSE、テナント管理 |
+| Cloudflare KV | OAuth の client・token・grant などの保存 |
 | GitHub Webhook | イベント送信元 |
 | MCPB | Claude Desktop 向けローカルブリッジ配布 |
 | npx | CLI/Codex 向けローカルブリッジ配布 |
@@ -403,7 +394,7 @@ npx のキャッシュ解決挙動そのものは本リポジトリの管理外�
 | `worker/src/index.ts` | Cloudflare Worker エントリポイント |
 | `worker/src/mcp.ts` | MCP サーバー factory（ツール定義。リクエストごとに生成、テナントは props から解決） |
 | `worker/src/retired-do.ts` | 退役した WebhookMcpAgent クラス（過去 migration 制約のためだけに残す） |
-| `worker/src/store.ts` | WebhookStore DO（SQLite + SSE、テナント別インスタンス） |
+| `worker/src/store.ts` | WebhookStore DO（SQLite + WebSocket/SSE、テナント別インスタンス） |
 | `worker/src/tenant.ts` | TenantRegistry DO（installation-account マッピング、クォータ管理） |
 | `worker/src/oauth.ts` | Worker-hosted web OAuth 自前実装（metadata / client-metadata 文書 / register / 認可要求の開始 / 同意画面 / callback / token / 独自 token 検証 middleware） |
 | `worker/src/client-metadata.ts` | Client ID Metadata Document の URL 検証・SSRF 対策付き取得・文書検証・ブリッジ用文書（F7.13〜F7.16） |

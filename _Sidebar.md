@@ -13,5 +13,6 @@
 - Channel notification (local bridge): [[EN|requirements-channel-notification]] / [[JA|requirements-channel-notification.ja]]
 - Polling: [[EN|requirements-polling-flow]] / [[JA|requirements-polling-flow.ja]]
 - OAuth authentication: [[EN|requirements-oauth]] / [[JA|requirements-oauth.ja]]
+- Release: [[EN|requirements-release]] / [[JA|requirements-release.ja]]
 
 **判断構造**
